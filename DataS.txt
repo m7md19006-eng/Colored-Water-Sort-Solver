@@ -1,0 +1,933 @@
+﻿#include <SFML/Graphics.hpp>
+
+#include <vector>
+#include <queue>
+#include <algorithm>
+#include <string>
+
+using namespace std;
+
+struct State
+{
+    vector<vector<int>> tubes;
+};
+
+struct Move
+{
+    int source;
+    int destination;
+};
+
+struct ParentInfo
+{
+    string parentKey;
+    Move move;
+};
+
+string encodeState(const State& state)
+{
+    string key;
+
+    for (const auto& tube : state.tubes)
+    {
+        for (int color : tube)
+        {
+            key += to_string(color);
+            key += ",";
+        }
+
+        key += "|";
+    }
+
+    return key;
+}
+
+bool isVisited(
+    const vector<string>& visited,
+    const string& key)
+{
+    for (const string& item : visited)
+    {
+        if (item == key)
+            return true;
+    }
+
+    return false;
+}
+
+int tubeSize(const vector<int>& tube)
+{
+    int count = 0;
+
+    for (int color : tube)
+    {
+        if (color != 0)
+            count++;
+    }
+
+    return count;
+}
+
+int getTopIndex(const vector<int>& tube)
+{
+    for (int i = static_cast<int>(tube.size()) - 1;
+        i >= 0;
+        --i)
+    {
+        if (tube[i] != 0)
+            return i;
+    }
+
+    return -1;
+}
+
+bool isSolved(
+    const State& state,
+    int capacity)
+{
+    for (const auto& tube : state.tubes)
+    {
+        int firstColor = 0;
+        int count = 0;
+
+        for (int color : tube)
+        {
+            if (color == 0)
+                break;
+
+            if (firstColor == 0)
+                firstColor = color;
+
+            if (color != firstColor)
+                return false;
+
+            count++;
+        }
+
+        if (firstColor != 0 &&
+            count != capacity)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool canPour(
+    const State& state,
+    int source,
+    int destination,
+    int capacity)
+{
+    if (source == destination)
+        return false;
+
+    const vector<int>& src =
+        state.tubes[source];
+
+    const vector<int>& dst =
+        state.tubes[destination];
+
+    int sourceTop =
+        getTopIndex(src);
+
+    if (sourceTop == -1)
+        return false;
+
+    int destinationSize =
+        tubeSize(dst);
+
+    if (destinationSize == capacity)
+        return false;
+
+    if (destinationSize == 0)
+        return true;
+
+    int destinationTop =
+        getTopIndex(dst);
+
+    return src[sourceTop] ==
+        dst[destinationTop];
+}
+
+State pour(
+    const State& state,
+    int source,
+    int destination,
+    int capacity)
+{
+    State nextState = state;
+
+    vector<int>& src =
+        nextState.tubes[source];
+
+    vector<int>& dst =
+        nextState.tubes[destination];
+
+    int sourceTop =
+        getTopIndex(src);
+
+    if (sourceTop == -1)
+        return nextState;
+
+    int color =
+        src[sourceTop];
+
+    int amount = 0;
+
+    for (int i = sourceTop;
+        i >= 0;
+        --i)
+    {
+        if (src[i] == color)
+            amount++;
+        else
+            break;
+    }
+
+    int destinationSize =
+        tubeSize(dst);
+
+    int freeSpace =
+        capacity - destinationSize;
+
+    int amountToMove =
+        min(amount, freeSpace);
+
+    for (int i = 0;
+        i < amountToMove;
+        ++i)
+    {
+        int currentTop =
+            getTopIndex(src);
+
+        int emptyPosition = -1;
+
+        for (int j = 0;
+            j < capacity;
+            ++j)
+        {
+            if (dst[j] == 0)
+            {
+                emptyPosition = j;
+                break;
+            }
+        }
+
+        if (currentTop == -1 ||
+            emptyPosition == -1)
+        {
+            break;
+        }
+
+        dst[emptyPosition] =
+            src[currentTop];
+
+        src[currentTop] = 0;
+    }
+
+    return nextState;
+}
+
+bool solvePuzzle(
+    const State& initialState,
+    int capacity,
+    vector<Move>& solution,
+    State& finalState)
+{
+    queue<State> q;
+
+    vector<string> visited;
+
+    vector<string> parentKeys;
+    vector<ParentInfo> parentInfo;
+
+    string startKey =
+        encodeState(initialState);
+
+    q.push(initialState);
+
+    visited.push_back(startKey);
+
+    while (!q.empty())
+    {
+        State current =
+            q.front();
+
+        q.pop();
+
+        string currentKey =
+            encodeState(current);
+
+        if (isSolved(current, capacity))
+        {
+            finalState = current;
+
+            vector<Move> reversedPath;
+
+            string key = currentKey;
+
+            while (key != startKey)
+            {
+                int parentIndex = -1;
+
+                for (int i = 0;
+                    i < static_cast<int>(
+                        parentKeys.size());
+                    ++i)
+                {
+                    if (parentKeys[i] == key)
+                    {
+                        parentIndex = i;
+                        break;
+                    }
+                }
+
+                if (parentIndex == -1)
+                    break;
+
+                reversedPath.push_back(
+                    parentInfo[parentIndex].move);
+
+                key =
+                    parentInfo[parentIndex].parentKey;
+            }
+
+            reverse(
+                reversedPath.begin(),
+                reversedPath.end());
+
+            solution =
+                reversedPath;
+
+            return true;
+        }
+
+        int n =
+            static_cast<int>(
+                current.tubes.size());
+
+        for (int source = 0;
+            source < n;
+            ++source)
+        {
+            for (int destination = 0;
+                destination < n;
+                ++destination)
+            {
+                if (!canPour(
+                    current,
+                    source,
+                    destination,
+                    capacity))
+                {
+                    continue;
+                }
+
+                State next =
+                    pour(
+                        current,
+                        source,
+                        destination,
+                        capacity);
+
+                string nextKey =
+                    encodeState(next);
+
+                if (isVisited(
+                    visited,
+                    nextKey))
+                {
+                    continue;
+                }
+
+                visited.push_back(nextKey);
+
+                ParentInfo info;
+
+                info.parentKey =
+                    currentKey;
+
+                info.move.source =
+                    source;
+
+                info.move.destination =
+                    destination;
+
+                parentKeys.push_back(
+                    nextKey);
+
+                parentInfo.push_back(
+                    info);
+
+                q.push(next);
+            }
+        }
+    }
+
+    return false;
+}
+
+int main()
+{
+    sf::RenderWindow window(
+        sf::VideoMode({ 1000, 750 }),
+        "Colored Water Sort Solver");
+
+    sf::Font font;
+
+    if (!font.openFromFile(
+        "C:/Windows/Fonts/arial.ttf"))
+    {
+        return 1;
+    }
+
+    string nText = "";
+    string capacityText = "";
+
+    int numberOfTubes = 0;
+    int capacity = 0;
+
+    vector<vector<string>> inputs;
+
+    bool puzzleCreated = false;
+    bool resultShown = false;
+    bool solved = false;
+
+    vector<Move> solution;
+
+    State finalState;
+
+    int selectedBox = -1;
+
+    auto drawText =
+        [&](const string& text,
+            float x,
+            float y,
+            unsigned int size)
+        {
+            sf::Text t(
+                font,
+                text,
+                size);
+
+            t.setFillColor(
+                sf::Color::White);
+
+            t.setPosition(
+                sf::Vector2f(x, y));
+
+            window.draw(t);
+        };
+
+    while (window.isOpen())
+    {
+        while (auto event =
+            window.pollEvent())
+        {
+            if (event->is<
+                sf::Event::Closed>())
+            {
+                window.close();
+            }
+
+            if (const auto* textEvent =
+                event->getIf<
+                sf::Event::TextEntered>())
+            {
+                char32_t c =
+                    textEvent->unicode;
+
+                if (c >= U'0' &&
+                    c <= U'9')
+                {
+                    char digit =
+                        static_cast<char>(c);
+
+                    if (selectedBox == 0)
+                    {
+                        if (nText.size() < 2)
+                            nText += digit;
+                    }
+                    else if (selectedBox == 1)
+                    {
+                        if (capacityText.size() < 2)
+                            capacityText += digit;
+                    }
+                    else if (selectedBox >= 2)
+                    {
+                        int index =
+                            selectedBox - 2;
+
+                        int tube =
+                            index / capacity;
+
+                        int position =
+                            index % capacity;
+
+                        if (tube >= 0 &&
+                            tube < numberOfTubes &&
+                            position >= 0 &&
+                            position < capacity)
+                        {
+                            if (inputs[tube][position].size() < 2)
+                            {
+                                inputs[tube][position] +=
+                                    digit;
+                            }
+                        }
+                    }
+                }
+
+                if (c == 8)
+                {
+                    if (selectedBox == 0)
+                    {
+                        if (!nText.empty())
+                            nText.pop_back();
+                    }
+                    else if (selectedBox == 1)
+                    {
+                        if (!capacityText.empty())
+                            capacityText.pop_back();
+                    }
+                    else if (selectedBox >= 2)
+                    {
+                        int index =
+                            selectedBox - 2;
+
+                        int tube =
+                            index / capacity;
+
+                        int position =
+                            index % capacity;
+
+                        if (tube >= 0 &&
+                            tube < numberOfTubes &&
+                            position >= 0 &&
+                            position < capacity)
+                        {
+                            if (!inputs[tube][position].empty())
+                            {
+                                inputs[tube][position].pop_back();
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (const auto* mouse =
+                event->getIf<
+                sf::Event::MouseButtonPressed>())
+            {
+                if (mouse->button !=
+                    sf::Mouse::Button::Left)
+                {
+                    continue;
+                }
+
+                float mx =
+                    static_cast<float>(
+                        mouse->position.x);
+
+                float my =
+                    static_cast<float>(
+                        mouse->position.y);
+
+                if (mx >= 450 &&
+                    mx <= 700 &&
+                    my >= 130 &&
+                    my <= 180)
+                {
+                    selectedBox = 0;
+                }
+                else if (mx >= 450 &&
+                    mx <= 700 &&
+                    my >= 200 &&
+                    my <= 250)
+                {
+                    selectedBox = 1;
+                }
+                else if (mx >= 400 &&
+                    mx <= 600 &&
+                    my >= 280 &&
+                    my <= 340)
+                {
+                    if (!nText.empty() &&
+                        !capacityText.empty())
+                    {
+                        numberOfTubes =
+                            stoi(nText);
+
+                        capacity =
+                            stoi(capacityText);
+
+                        if (numberOfTubes >= 2 &&
+                            numberOfTubes <= 10 &&
+                            capacity >= 1 &&
+                            capacity <= 6)
+                        {
+                            inputs.assign(
+                                numberOfTubes,
+                                vector<string>(
+                                    capacity,
+                                    ""));
+
+                            puzzleCreated = true;
+                            resultShown = false;
+                            selectedBox = -1;
+                        }
+                    }
+                }
+
+                if (puzzleCreated &&
+                    !resultShown)
+                {
+                    float startX = 250;
+                    float startY = 390;
+
+                    float boxWidth = 55;
+                    float boxHeight = 40;
+
+                    float gapX = 15;
+                    float gapY = 55;
+
+                    for (int i = 0;
+                        i < numberOfTubes;
+                        ++i)
+                    {
+                        for (int j = 0;
+                            j < capacity;
+                            ++j)
+                        {
+                            float x =
+                                startX +
+                                j *
+                                (boxWidth + gapX);
+
+                            float y =
+                                startY +
+                                i *
+                                gapY;
+
+                            if (mx >= x &&
+                                mx <=
+                                x + boxWidth &&
+                                my >= y &&
+                                my <=
+                                y + boxHeight)
+                            {
+                                selectedBox =
+                                    2 +
+                                    i * capacity +
+                                    j;
+                            }
+                        }
+                    }
+
+                    if (mx >= 750 &&
+                        mx <= 920 &&
+                        my >= 620 &&
+                        my <= 680)
+                    {
+                        State initial;
+
+                        initial.tubes.resize(
+                            numberOfTubes);
+
+                        bool valid = true;
+
+                        for (int i = 0;
+                            i < numberOfTubes;
+                            ++i)
+                        {
+                            for (int j = 0;
+                                j < capacity;
+                                ++j)
+                            {
+                                if (inputs[i][j].empty())
+                                {
+                                    valid = false;
+                                }
+                                else
+                                {
+                                    initial.tubes[i]
+                                        .push_back(
+                                            stoi(
+                                                inputs[i][j]));
+                                }
+                            }
+                        }
+
+                        if (valid)
+                        {
+                            solution.clear();
+
+                            solved =
+                                solvePuzzle(
+                                    initial,
+                                    capacity,
+                                    solution,
+                                    finalState);
+
+                            resultShown = true;
+                            selectedBox = -1;
+                        }
+                    }
+                }
+            }
+        }
+
+        window.clear(
+            sf::Color(30, 30, 35));
+
+        drawText(
+            "COLORED WATER SORT SOLVER",
+            300,
+            40,
+            30);
+
+        drawText(
+            "Number of Tubes:",
+            220,
+            140,
+            20);
+
+        sf::RectangleShape nBox(
+            sf::Vector2f(250, 50));
+
+        nBox.setPosition(
+            sf::Vector2f(450, 130));
+
+        nBox.setFillColor(
+            sf::Color(50, 50, 55));
+
+        nBox.setOutlineThickness(2);
+
+        nBox.setOutlineColor(
+            selectedBox == 0
+            ? sf::Color::Cyan
+            : sf::Color::White);
+
+        window.draw(nBox);
+
+        drawText(
+            nText,
+            465,
+            142,
+            20);
+
+        drawText(
+            "Capacity:",
+            220,
+            210,
+            20);
+
+        sf::RectangleShape cBox(
+            sf::Vector2f(250, 50));
+
+        cBox.setPosition(
+            sf::Vector2f(450, 200));
+
+        cBox.setFillColor(
+            sf::Color(50, 50, 55));
+
+        cBox.setOutlineThickness(2);
+
+        cBox.setOutlineColor(
+            selectedBox == 1
+            ? sf::Color::Cyan
+            : sf::Color::White);
+
+        window.draw(cBox);
+
+        drawText(
+            capacityText,
+            465,
+            212,
+            20);
+
+        sf::RectangleShape createButton(
+            sf::Vector2f(200, 60));
+
+        createButton.setPosition(
+            sf::Vector2f(400, 280));
+
+        createButton.setFillColor(
+            sf::Color(60, 120, 200));
+
+        window.draw(createButton);
+
+        drawText(
+            "CREATE PUZZLE",
+            425,
+            297,
+            20);
+
+        if (puzzleCreated &&
+            !resultShown)
+        {
+            drawText(
+                "Enter colors from bottom to top:",
+                300,
+                350,
+                18);
+
+            float startX = 250;
+            float startY = 390;
+
+            float boxWidth = 55;
+            float boxHeight = 40;
+
+            float gapX = 15;
+            float gapY = 55;
+
+            for (int i = 0;
+                i < numberOfTubes;
+                ++i)
+            {
+                drawText(
+                    "Tube " +
+                    to_string(i + 1),
+                    100,
+                    startY +
+                    i * gapY + 8,
+                    18);
+
+                for (int j = 0;
+                    j < capacity;
+                    ++j)
+                {
+                    float x =
+                        startX +
+                        j *
+                        (boxWidth + gapX);
+
+                    float y =
+                        startY +
+                        i *
+                        gapY;
+
+                    sf::RectangleShape box(
+                        sf::Vector2f(
+                            boxWidth,
+                            boxHeight));
+
+                    box.setPosition(
+                        sf::Vector2f(
+                            x,
+                            y));
+
+                    box.setFillColor(
+                        sf::Color(
+                            50,
+                            50,
+                            55));
+
+                    int boxID =
+                        2 +
+                        i * capacity +
+                        j;
+
+                    box.setOutlineThickness(2);
+
+                    box.setOutlineColor(
+                        selectedBox == boxID
+                        ? sf::Color::Cyan
+                        : sf::Color::White);
+
+                    window.draw(box);
+
+                    drawText(
+                        inputs[i][j],
+                        x + 20,
+                        y + 8,
+                        18);
+                }
+            }
+
+            sf::RectangleShape solveButton(
+                sf::Vector2f(
+                    170,
+                    60));
+
+            solveButton.setPosition(
+                sf::Vector2f(
+                    750,
+                    620));
+
+            solveButton.setFillColor(
+                sf::Color(
+                    50,
+                    160,
+                    90));
+
+            window.draw(
+                solveButton);
+
+            drawText(
+                "SOLVE",
+                805,
+                637,
+                22);
+        }
+
+        if (resultShown)
+        {
+            if (solved)
+            {
+                drawText(
+                    "SOLUTION FOUND!",
+                    350,
+                    350,
+                    28);
+
+                drawText(
+                    "Minimum moves: " +
+                    to_string(
+                        solution.size()),
+                    350,
+                    400,
+                    23);
+
+                float y = 450;
+
+                for (int i = 0;
+                    i < static_cast<int>(
+                        solution.size());
+                    ++i)
+                {
+                    drawText(
+                        to_string(i + 1) +
+                        ". Tube " +
+                        to_string(
+                            solution[i].source + 1) +
+                        " -> Tube " +
+                        to_string(
+                            solution[i].destination + 1),
+                        300,
+                        y,
+                        18);
+
+                    y += 30;
+
+                    if (y > 700)
+                        break;
+                }
+            }
+            else
+            {
+                drawText(
+                    "NO SOLUTION EXISTS",
+                    320,
+                    400,
+                    30);
+            }
+        }
+
+        window.display();
+    }
+
+    return 0;
+}
